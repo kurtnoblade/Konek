@@ -1,0 +1,155 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPlatform(platform) {
+      return platform is string && platform in [
+        'instagram',
+        'facebook',
+        'tiktok',
+        'x',
+        'youtube',
+        'linkedin',
+        'whatsapp',
+        'telegram',
+        'threads',
+        'github',
+        'discord',
+        'spotify',
+        'email',
+        'website'
+      ];
+    }
+
+    function isValidQrMode(mode) {
+      return mode is string && mode in ['auto', 'custom_value', 'custom_image'];
+    }
+
+    function isValidActionUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 500 &&
+        url.matches('^(https?://|mailto:|tel:).+$');
+    }
+
+    function isValidImageSource(value, maxLen) {
+      return value is string &&
+        value.size() <= maxLen &&
+        value.matches('^(|https?://.+|data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+)$');
+    }
+
+    function isValidKonekProfile(data) {
+      return data.keys().hasAll(['name', 'tagline', 'photoUrl', 'seeded', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'tagline', 'photoUrl', 'seeded', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.tagline is string && data.tagline.size() <= 240 &&
+        isValidImageSource(data.photoUrl, 180000) &&
+        data.seeded is bool &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSocialChannel(data) {
+      return data.keys().hasAll([
+          'platform',
+          'label',
+          'handle',
+          'url',
+          'qrMode',
+          'qrValue',
+          'qrImageUrl',
+          'visible',
+          'order',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'platform',
+          'label',
+          'handle',
+          'url',
+          'qrMode',
+          'qrValue',
+          'qrImageUrl',
+          'visible',
+          'order',
+          'updatedAt'
+        ]) &&
+        isValidPlatform(data.platform) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+        data.handle is string && data.handle.size() <= 80 &&
+        isValidActionUrl(data.url) &&
+        isValidQrMode(data.qrMode) &&
+        data.qrValue is string && data.qrValue.size() <= 500 &&
+        isValidImageSource(data.qrImageUrl, 220000) &&
+        data.visible is bool &&
+        data.order is int && data.order >= 0 && data.order <= 1000 &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // Shared public Konek page ("editable for everyone" by explicit user request)
+    match /pages/{pageId} {
+      allow get: if isValidId(pageId) && pageId == 'konek';
+      allow list: if false;
+
+      allow create: if isValidId(pageId) &&
+        pageId == 'konek' &&
+        isValidKonekProfile(incoming()) &&
+        incoming().seeded == true;
+
+      allow update: if isValidId(pageId) &&
+        pageId == 'konek' &&
+        isValidKonekProfile(incoming()) &&
+        incoming().seeded == existing().seeded &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'photoUrl', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /socials/{socialId} {
+        allow get: if isValidId(pageId) && pageId == 'konek' && isValidId(socialId);
+        allow list: if isValidId(pageId) && pageId == 'konek';
+
+        allow create: if isValidId(pageId) &&
+          pageId == 'konek' &&
+          isValidId(socialId) &&
+          isValidSocialChannel(incoming());
+
+        allow update: if isValidId(pageId) &&
+          pageId == 'konek' &&
+          isValidId(socialId) &&
+          isValidSocialChannel(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'platform',
+            'label',
+            'handle',
+            'url',
+            'qrMode',
+            'qrValue',
+            'qrImageUrl',
+            'visible',
+            'order',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(pageId) && pageId == 'konek' && isValidId(socialId);
+      }
+    }
+  }
+}
